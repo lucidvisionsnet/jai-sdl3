@@ -9,13 +9,18 @@ build :: () {
   args := options.compile_time_command_line;
   vulkan_support = array_find(args, "-vulkan");
 
-  if !generate_bindings() {
+  if !generate_bindings_sdl3() {
+    compiler_set_workspace_status(.FAILED);
+    return;
+  }
+
+  if !generate_bindings_sdl3_image() {
     compiler_set_workspace_status(.FAILED);
     return;
   }
 }
 
-generate_bindings :: () -> bool {
+generate_bindings_sdl3 :: () -> bool {
 
   output_filename: string;
   opts: Generate_Bindings_Options;
@@ -173,6 +178,59 @@ sdl3_visitor :: (decl: *Declaration, parent_decl: *Declaration) -> Declaration_V
 
   return .RECURSE;
 }
+
+generate_bindings_sdl3_image :: () -> bool {
+
+  output_filename: string;
+  opts: Generate_Bindings_Options;
+
+  {
+    #if OS == .LINUX {
+      lib_path := String.join(#filepath, "../../build");
+      array_add(*opts.library_search_paths, lib_path);
+      opts.strip_flags = .FUNCTIONS_WITH_VALIST;
+
+      output_dir := "../../src/modules/sdl3_image/";
+      output_dir_abs := String.join(#filepath, output_dir);
+      output_filename = String.join(output_dir_abs, "linux.jai");
+      if !File_Utilities.file_exists(output_dir_abs) {
+        File.make_directory_if_it_does_not_exist(output_dir_abs, recursive=true);
+      }
+
+      HEADER :: #string EOF
+#import "sdl3";
+libsdl3_image :: #library "../../../build/libSDL3_image";
+EOF;
+      opts.header = HEADER;
+      opts.generate_library_declarations = false;
+
+      array_add(*opts.libraries, .{filename="libSDL3_image.so.0"});
+    } else {
+      assert(false, "the OS % is currently unsupported. You might be able to add support for it though!", OS);
+    }
+
+    array_add(*opts.include_paths, String.join(#filepath, "../../vendored/SDL/include"));
+    array_add(*opts.include_paths, String.join(#filepath, "../../vendored/SDL_image/include"));
+    array_add(*opts.source_files, "SDL3_image/SDL_image.h");
+
+    // array_add(*strip_prefixes, "");
+
+    opts.visitor = sdl3_image_visitor;
+    opts.generate_compile_time_struct_checks = false;
+  }
+
+  return generate_bindings(opts, output_filename);
+}
+
+sdl3_image_visitor :: (decl: *Declaration, parent_decl: *Declaration) -> Declaration_Visit_Result {
+  if !String.begins_with(decl.name, "IMG_") {
+    decl.decl_flags |= .OMIT_FROM_OUTPUT;
+    return .STOP;
+  }
+
+  return .RECURSE;
+}
+
 
 #scope_file
 
